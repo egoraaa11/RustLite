@@ -440,3 +440,91 @@ html = page.read_text(encoding="utf-8")
 html = html.replace("Для выгрузки фоновой страницы нажмите «Сон» на её вкладке.", "Для выгрузки фоновой страницы откройте контекстное меню вкладки.")
 page.write_text(html, encoding="utf-8")
 print("Local personalization, bookmark migration and HTTP connection indicator integrated.")
+
+
+# Personal quick links on the internal start page, never on a normal web origin.
+code = gui.read_text(encoding="utf-8")
+code = once(code, "    last_library_url: Option<String>,\n", "    last_library_url: Option<String>,\n    last_personalized_newtab: Option<WebViewId>,\n")
+code = once(code, "            last_library_url: None,\n", "            last_library_url: None,\n            last_personalized_newtab: None,\n")
+code = once(code, "    pub(crate) fn update_webview_data(&mut self, window: &ServoShellWindow) -> bool {\n", """    pub(crate) fn update_webview_data(&mut self, window: &ServoShellWindow) -> bool {
+        if let Some(view) = window.active_webview() {
+            if view.url().is_some_and(|url| url.as_str() == "servo:newtab") &&
+                view.load_status() == LoadStatus::Complete
+            {
+                if self.last_personalized_newtab != Some(view.id()) {
+                    self.last_personalized_newtab = Some(view.id());
+                    personalize_newtab(&view);
+                }
+            } else {
+                self.last_personalized_newtab = None;
+            }
+        } else {
+            self.last_personalized_newtab = None;
+        }
+""")
+code = once(code, "fn current_library_entry(window: &ServoShellWindow) -> Option<LibraryEntry> {", """fn personalize_newtab(view: &WebView) {
+    let (action, name, provider) = crate::rustlite_personalization::start_page_search();
+    let data = BROWSER_LIBRARY.with(|cell| {
+        let library = cell.borrow();
+        let tiles: Vec<_> = library.tiles.iter().map(|entry| {
+            serde_json::json!({"url": entry.url, "title": entry.title})
+        }).collect();
+        serde_json::json!({"tiles": tiles, "action": action, "name": name, "provider": provider,
+            "services": crate::rustlite_personalization::show_services()})
+    });
+    let template = r#"(() => {
+        if (location.href !== 'servo:newtab') return;
+        const settings = __RUSTLITE_DATA__;
+        const form = document.querySelector('main form');
+        if (form) {
+            form.action = settings.action;
+            const input = form.querySelector('input');
+            if (input) {
+                input.name = settings.name;
+                input.placeholder = 'Поиск: ' + settings.provider;
+            }
+        }
+        const tagline = document.getElementById('rustlite-tagline');
+        if (tagline) tagline.textContent = 'Лёгкий браузер на Servo · поиск: ' + settings.provider;
+        const services = document.getElementById('rustlite-services');
+        if (services) services.hidden = !settings.services;
+        const grid = document.getElementById('rustlite-personal-tiles');
+        const section = document.getElementById('rustlite-personal-section');
+        if (!grid || !section) return;
+        grid.replaceChildren();
+        for (const tile of settings.tiles) {
+            try {
+                const url = new URL(tile.url);
+                if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
+                const link = document.createElement('a');
+                link.href = url.href;
+                const icon = document.createElement('span');
+                icon.className = 'tile-icon';
+                icon.setAttribute('aria-hidden', 'true');
+                icon.textContent = (url.hostname[0] || '•').toUpperCase();
+                const title = document.createElement('span');
+                title.textContent = tile.title || url.hostname;
+                link.append(icon, title);
+                grid.append(link);
+            } catch (_) {}
+        }
+        section.hidden = grid.children.length === 0;
+    })()"#;
+    let script = template.replace("__RUSTLITE_DATA__", &data.to_string());
+    view.evaluate_javascript(&script, |_| {});
+}
+
+fn current_library_entry(window: &ServoShellWindow) -> Option<LibraryEntry> {""")
+gui.write_text(code, encoding="utf-8")
+html = page.read_text(encoding="utf-8")
+html = once(html, "<p>Лёгкий браузер на Servo · поиск Яндекса</p>", '<p id="rustlite-tagline">Лёгкий браузер на Servo · поиск Яндекса</p>')
+html = once(html, '<nav aria-label="Сервисы Яндекса">', '''<section id="rustlite-personal-section" hidden>
+      <h2>Моё Табло</h2>
+      <nav id="rustlite-personal-tiles" aria-label="Мои сайты"></nav>
+    </section>
+    <nav id="rustlite-services" aria-label="Сервисы Яндекса">''')
+page.write_text(html, encoding="utf-8")
+css = page.with_name("newtab.css")
+with css.open("a", encoding="utf-8") as file:
+    file.write("\n[hidden] { display: none !important; }\n#rustlite-personal-section { margin: 0 0 24px; }\n#rustlite-personal-section h2 { font-size: 15px; text-align: left; color: var(--muted); font-weight: 600; margin: 0 0 10px; }\n#rustlite-personal-tiles a span:last-child { overflow-wrap: anywhere; }\n")
+print("Personalized start page shows saved tiles and selected search provider on internal origin.")
