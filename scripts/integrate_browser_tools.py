@@ -632,3 +632,20 @@ code = once(code, '                    if ui.button("Снимок видимой
 code += '\n#[path = "rustlite_speech.rs"]\nmod rustlite_speech;\n'
 gui.write_text(code, encoding="utf-8")
 print("Local selected-text speech integrated.")
+
+
+# Opt-in video translation: bounded HTML5 subtitle extraction/SRT import, native cloud
+# request, timestamped overlay, and optional Windows Russian voice while active.
+for name in ("rustlite_video_translate.rs", "rustlite_video_cues.rs"):
+    (gui.parent / name).write_bytes((project / "src" / name).read_bytes())
+code = gui.read_text(encoding="utf-8")
+code = once(code, '            ui.menu_button("Инструменты страницы", |ui| {', '''            ui.menu_button("Перевод видео", |ui| {
+                let view = window.active_webview();
+                rustlite_video_translate::menu(ui, view.as_ref());
+            });
+            ui.menu_button("Инструменты страницы", |ui| {''')
+code = once(code, "            rustlite_passwords::show(ctx, active_url.as_ref());", """            rustlite_passwords::show(ctx, active_url.as_ref());
+            rustlite_video_translate::tick(ctx, window.active_webview().as_ref());""")
+code += '\n#[path = "rustlite_video_translate.rs"]\nmod rustlite_video_translate;\n'
+gui.write_text(code, encoding="utf-8")
+print("Opt-in video subtitle translation and local Russian voice integrated.")
