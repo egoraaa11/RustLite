@@ -444,15 +444,16 @@ print("Local personalization, bookmark migration and HTTP connection indicator i
 
 # Personal quick links on the internal start page, never on a normal web origin.
 code = gui.read_text(encoding="utf-8")
-code = once(code, "    last_library_url: Option<String>,\n", "    last_library_url: Option<String>,\n    last_personalized_newtab: Option<WebViewId>,\n")
+code = once(code, "    last_library_url: Option<String>,\n", "    last_library_url: Option<String>,\n    last_personalized_newtab: Option<(WebViewId, u64)>,\n")
 code = once(code, "            last_library_url: None,\n", "            last_library_url: None,\n            last_personalized_newtab: None,\n")
 code = once(code, "    pub(crate) fn update_webview_data(&mut self, window: &ServoShellWindow) -> bool {\n", """    pub(crate) fn update_webview_data(&mut self, window: &ServoShellWindow) -> bool {
         if let Some(view) = window.active_webview() {
             if view.url().is_some_and(|url| url.as_str() == "servo:newtab") &&
                 view.load_status() == LoadStatus::Complete
             {
-                if self.last_personalized_newtab != Some(view.id()) {
-                    self.last_personalized_newtab = Some(view.id());
+                let stamp = (view.id(), crate::rustlite_personalization::revision());
+                if self.last_personalized_newtab != Some(stamp) {
+                    self.last_personalized_newtab = Some(stamp);
                     personalize_newtab(&view);
                 }
             } else {
@@ -470,11 +471,21 @@ code = once(code, "fn current_library_entry(window: &ServoShellWindow) -> Option
             serde_json::json!({"url": entry.url, "title": entry.title})
         }).collect();
         serde_json::json!({"tiles": tiles, "action": action, "name": name, "provider": provider,
-            "services": crate::rustlite_personalization::show_services()})
+            "services": crate::rustlite_personalization::show_services(),
+            "appearance": crate::rustlite_personalization::newtab_appearance()})
     });
     let template = r#"(() => {
         if (location.href !== 'servo:newtab') return;
         const settings = __RUSTLITE_DATA__;
+        const appearance = settings.appearance;
+        const root = document.documentElement;
+        root.dataset.rlTheme = appearance.theme;
+        root.dataset.rlBackdrop = appearance.backdrop;
+        root.dataset.rlCompact = String(appearance.compact);
+        root.dataset.rlMotion = String(appearance.motion);
+        root.style.setProperty('--rl-accent-dark', appearance.accentDark);
+        root.style.setProperty('--rl-accent-light', appearance.accentLight);
+        root.style.setProperty('--rl-radius', appearance.radius + 'px');
         const form = document.querySelector('main form');
         if (form) {
             form.action = settings.action;
@@ -649,3 +660,60 @@ code = once(code, "            rustlite_passwords::show(ctx, active_url.as_ref()
 code += '\n#[path = "rustlite_video_translate.rs"]\nmod rustlite_video_translate;\n'
 gui.write_text(code, encoding="utf-8")
 print("Opt-in video subtitle translation and local Russian voice integrated.")
+
+# Unified adaptive chrome and start-page styling. No external fonts or wallpaper requests.
+code = gui.read_text(encoding="utf-8")
+code = once(code, "egui::Frame::NONE.corner_radius(9).begin(ui)", "egui::Frame::NONE.corner_radius(crate::rustlite_personalization::radius()).begin(ui)")
+gui.write_text(code, encoding="utf-8")
+with css.open("a", encoding="utf-8") as file:
+    file.write("""
+:root {
+  color-scheme: dark; --bg:#111318; --card:#1d2028; --hover:#282c37;
+  --text:#edf1f9; --muted:#a9b3c5; --line:#353a46;
+  --accent:var(--rl-accent-dark,#8bb7ff); --accent-text:#111318;
+  --glow:#283951; --rl-radius:14px;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-rl-theme="dark"]) {
+    color-scheme:light; --bg:#eff2f8; --card:#fff; --hover:#e5eaf4;
+    --text:#1c2433; --muted:#515d73; --line:#d0d7e4;
+    --accent:var(--rl-accent-light,#1c54b1); --accent-text:#fff; --glow:#dce7fa;
+  }
+}
+:root[data-rl-theme="light"] {
+  color-scheme:light; --bg:#eff2f8; --card:#fff; --hover:#e5eaf4;
+  --text:#1c2433; --muted:#515d73; --line:#d0d7e4;
+  --accent:var(--rl-accent-light,#1c54b1); --accent-text:#fff; --glow:#dce7fa;
+}
+body { align-items:flex-start; padding: clamp(32px,9vh,100px) 24px 36px;
+  background:radial-gradient(ellipse at 50% 0%,var(--glow),var(--bg) 67%); }
+:root[data-rl-backdrop="solid"] body { background:var(--bg); }
+:root[data-rl-backdrop="dots"] body {
+  background:radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 22px 22px, var(--bg);
+}
+main { max-width:860px; }
+.mark { width:76px;height:76px;line-height:74px;font-size:43px;
+  border-radius:calc(var(--rl-radius) + 10px);box-shadow:0 12px 40px rgba(0,0,0,.10); }
+h1 { font-size:clamp(34px,6vw,54px);letter-spacing:-2px; }
+form { margin:30px auto 34px;max-width:680px;padding:8px;
+  border-radius:calc(var(--rl-radius) + 8px);box-shadow:0 14px 40px rgba(0,0,0,.08); }
+input { font-size:17px;padding:14px 16px; }
+button { border-radius:var(--rl-radius); }
+nav { grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px; }
+nav a { min-height:104px; border-radius:var(--rl-radius);align-items:center;text-align:center;
+  justify-content:center;gap:8px; padding:14px 10px;overflow-wrap:anywhere; }
+.tile-icon { width:38px;height:38px;border-radius:calc(var(--rl-radius) * .75); }
+.note { margin-top:28px; }
+:root[data-rl-compact="true"] nav a { min-height:70px;padding:8px;gap:4px; }
+:root[data-rl-compact="true"] .tile-icon { width:28px;height:28px; }
+:root[data-rl-compact="true"] form { margin:18px auto 20px; }
+:root[data-rl-motion="false"] *, :root[data-rl-motion="false"] *::before,
+:root[data-rl-motion="false"] *::after { transition:none!important; transform:none!important; }
+@media (max-width:520px) {
+  body { padding:30px 16px; }
+  nav { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
+  input { font-size:14px;padding:10px 6px; }
+  button { padding:10px 12px; }
+}
+""")
+print("Adaptive start page and shared chrome customization integrated.")
