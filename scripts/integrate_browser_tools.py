@@ -528,3 +528,30 @@ css = page.with_name("newtab.css")
 with css.open("a", encoding="utf-8") as file:
     file.write("\n[hidden] { display: none !important; }\n#rustlite-personal-section { margin: 0 0 24px; }\n#rustlite-personal-section h2 { font-size: 15px; text-align: left; color: var(--muted); font-weight: 600; margin: 0 0 10px; }\n#rustlite-personal-tiles a span:last-child { overflow-wrap: anywhere; }\n")
 print("Personalized start page shows saved tiles and selected search provider on internal origin.")
+
+
+# Native, manual Windows Credential Manager vault. No password collection from pages.
+password_source = project / "src" / "rustlite_passwords.rs"
+(gui.parent / password_source.name).write_bytes(password_source.read_bytes())
+cargo = shell / "Cargo.toml"
+code = cargo.read_text(encoding="utf-8")
+code = once(code, 'features = ["Win32_Graphics_Gdi", "Win32_System_Console"]', 'features = ["Win32_Graphics_Gdi", "Win32_System_Console", "Win32_Security_Credentials"]')
+cargo.write_text(code, encoding="utf-8")
+code = gui.read_text(encoding="utf-8")
+code = once(code, '            ui.menu_button("Персонализация", crate::rustlite_personalization::menu);', """            ui.menu_button("Пароли и безопасность", |ui| {
+                ui.label("Ручное локальное хранилище паролей, только HTTPS.");
+                if let Some(url) = window.active_webview().and_then(|view| view.url()) {
+                    if ui.add_enabled(rustlite_passwords::available(&url), egui::Button::new("Пароли текущего сайта")).clicked() {
+                        rustlite_passwords::open(&url);
+                        ui.close();
+                    }
+                }
+                ui.small("Это не Нейропротект: проверка репутации сайтов пока не реализована.");
+            });
+            ui.menu_button("Персонализация", crate::rustlite_personalization::menu);""")
+code = once(code, "            window.repaint_webviews();", """            let active_url = window.active_webview().and_then(|view| view.url());
+            rustlite_passwords::show(ctx, active_url.as_ref());
+            window.repaint_webviews();""")
+code += '\n#[path = "rustlite_passwords.rs"]\nmod rustlite_passwords;\n'
+gui.write_text(code, encoding="utf-8")
+print("Native site-scoped password vault integrated.")
