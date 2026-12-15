@@ -20,11 +20,12 @@ pub(crate) struct Settings {
     pub(crate) history: bool,
     pub(crate) services: bool,
     pub(crate) https_only: bool,
+    pub(crate) ad_filter: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self { theme: Theme::System, accent: Accent::Blue, search: Search::Default, radius: 14, backdrop: Backdrop::Aurora,
-            compact: false, motion: true, history: true, services: true, https_only: false }
+            compact: false, motion: true, history: true, services: true, https_only: false, ad_filter: false }
     }
 }
 impl Settings {
@@ -58,18 +59,19 @@ impl Settings {
                 ("history", "true" | "false") => s.history = value == "true",
                 ("services", "true" | "false") => s.services = value == "true",
                 ("https_only", "true" | "false") => s.https_only = value == "true",
+                ("ad_filter", "true" | "false") => s.ad_filter = value == "true",
                 _ => {}
             }
         }
         s
     }
     pub(crate) fn serialize(&self) -> String {
-        format!("theme={}\naccent={}\nsearch={}\nradius={}\nbackdrop={}\ncompact={}\nmotion={}\nhistory={}\nservices={}\nhttps_only={}\n",
+        format!("theme={}\naccent={}\nsearch={}\nradius={}\nbackdrop={}\ncompact={}\nmotion={}\nhistory={}\nservices={}\nhttps_only={}\nad_filter={}\n",
             match self.theme { Theme::System=>"system",Theme::Light=>"light",Theme::Dark=>"dark" },
             match self.accent { Accent::Gold=>"gold",Accent::Blue=>"blue",Accent::Violet=>"violet",Accent::Green=>"green",Accent::Rose=>"rose",Accent::Cyan=>"cyan",Accent::Orange=>"orange",Accent::Mono=>"mono" },
             match self.search { Search::Default=>"default",Search::Yandex=>"yandex",Search::Google=>"google",Search::DuckDuckGo=>"duckduckgo",Search::Bing=>"bing" },
             self.radius, match self.backdrop { Backdrop::Aurora=>"aurora", Backdrop::Solid=>"solid", Backdrop::Dots=>"dots" },
-            self.compact, self.motion, self.history, self.services, self.https_only)
+            self.compact, self.motion, self.history, self.services, self.https_only, self.ad_filter)
     }
 }
 
@@ -78,7 +80,7 @@ mod tests {
     use super::*;
     #[test] fn roundtrip() {
         let s = Settings { theme:Theme::Dark, accent:Accent::Blue, search:Search::DuckDuckGo,
-            radius:18, backdrop:Backdrop::Dots, compact:true, motion:false, history:false, services:false, https_only:true };
+            radius:18, backdrop:Backdrop::Dots, compact:true, motion:false, history:false, services:false, https_only:true, ad_filter:true };
         assert_eq!(Settings::parse(&s.serialize()), s);
     }
     #[test] fn unknown_and_invalid_values() {

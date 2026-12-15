@@ -12,6 +12,17 @@ const DOMAINS: &[&str] = &[
     "adservice.google.com",
     "ads.yahoo.com",
     "an.yandex.ru",
+    "adfox.ru",
+    "adsrvr.org",
+    "adnxs.com",
+    "criteo.com",
+    "criteo.net",
+    "pubmatic.com",
+    "rubiconproject.com",
+    "openx.net",
+    "smartadserver.com",
+    "casalemedia.com",
+    "yieldmo.com",
 ];
 
 pub(crate) fn enabled() -> bool {
@@ -52,6 +63,9 @@ mod tests {
         assert!(should_block("ads.doubleclick.net", Some("example.org"), false));
         assert!(should_block("DOUBLECLICK.NET.", Some("example.org"), false));
         assert!(should_block("an.yandex.ru", Some("example.org"), false));
+        assert!(should_block("ib.adnxs.com", Some("example.org"), false));
+        assert!(should_block("ads.pubmatic.com", Some("example.org"), false));
+        assert!(!should_block("yandex.ru", Some("example.org"), false));
     }
     #[test]
     fn preserves_main_pages_and_same_domain() {

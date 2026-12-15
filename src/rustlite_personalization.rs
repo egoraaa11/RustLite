@@ -103,7 +103,21 @@ thread_local! {
     static ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 pub(crate) fn apply(ctx: &egui::Context) {
-    SETTINGS.with(|s| s.borrow().apply(ctx));
+    SETTINGS.with(|s| {
+        let s = s.borrow();
+        crate::running_app_state::rustlite_filter::set_enabled(s.ad_filter);
+        s.apply(ctx);
+    });
+}
+pub(crate) fn set_ad_filter(value: bool) {
+    crate::running_app_state::rustlite_filter::set_enabled(value);
+    SETTINGS.with(|cell| {
+        let mut settings = cell.borrow_mut();
+        if settings.ad_filter != value {
+            settings.ad_filter = value;
+            ERROR.with(|e| *e.borrow_mut() = settings.save().err().map(|err| err.to_string()));
+        }
+    });
 }
 pub(crate) fn revision() -> u64 { REVISION.with(Cell::get) }
 pub(crate) fn radius() -> u8 { SETTINGS.with(|s| s.borrow().radius) }

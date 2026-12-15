@@ -717,3 +717,9 @@ nav a { min-height:104px; border-radius:var(--rl-radius);align-items:center;text
 }
 """)
 print("Adaptive start page and shared chrome customization integrated.")
+
+# Persist the user's opt-in advertising filter between browser launches.
+code = gui.read_text(encoding="utf-8")
+code = once(code, "rustlite_filter::set_enabled(filter_enabled);", "crate::rustlite_personalization::set_ad_filter(filter_enabled);")
+code = once(code, 'ui.label("Локальный фильтр, не антивирус. Может нарушать работу сайтов.");', 'ui.label("Настройка сохраняется. Блокируются известные сторонние рекламные домены. Не антивирус; может нарушать работу сайтов.");')
+gui.write_text(code, encoding="utf-8")
