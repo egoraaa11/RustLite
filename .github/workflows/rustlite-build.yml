@@ -12,6 +12,7 @@ on:
     branches: [rustlite-dev]
     paths:
       - 'src/**'
+      - 'scripts/**'
       - '.github/workflows/rustlite-build.yml'
 concurrency:
   group: rustlite-${{ github.ref }}
@@ -342,6 +343,11 @@ jobs:
           print('Integrated stable-release downloader and matching installer version:', version)
 
 
+      - name: Integrate native browser tools and responsive chrome
+        shell: pwsh
+        run: |
+          python ../rustlite-project/scripts/integrate_browser_tools.py .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Setup LLVM
         uses: ./servo/.github/actions/setup-llvm
       - name: Install WinGet on remote runner
