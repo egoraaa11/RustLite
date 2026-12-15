@@ -71,6 +71,14 @@ pub(crate) fn search_template(fallback: &str) -> &str {
         Search::Bing=>"https://www.bing.com/search?q=%s",
     })
 }
+pub(crate) fn start_page_search() -> (&'static str, &'static str, &'static str) {
+    SETTINGS.with(|s| match s.borrow().search {
+        Search::Default | Search::Yandex => ("https://yandex.ru/search/", "text", "Яндекс"),
+        Search::Google => ("https://www.google.com/search", "q", "Google"),
+        Search::DuckDuckGo => ("https://duckduckgo.com/", "q", "DuckDuckGo"),
+        Search::Bing => ("https://www.bing.com/search", "q", "Bing"),
+    })
+}
 pub(crate) fn menu(ui: &mut egui::Ui) {
     SETTINGS.with(|cell| {
         let mut settings = cell.borrow_mut();
@@ -92,7 +100,7 @@ pub(crate) fn menu(ui: &mut egui::Ui) {
         ui.checkbox(&mut settings.compact, "Компактная панель");
         ui.checkbox(&mut settings.motion, "Плавные переходы");
         ui.separator();
-        ui.label("Поиск из адресной строки");
+        ui.label("Поисковая система (адресная строка и новая вкладка)");
         egui::ComboBox::from_id_salt("rustlite-search-provider")
             .selected_text(match settings.search {
                 Search::Default=>"По умолчанию",Search::Yandex=>"Яндекс",Search::Google=>"Google",
