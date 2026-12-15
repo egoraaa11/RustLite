@@ -600,3 +600,31 @@ code = once(code, '            ui.menu_button("Инструменты стран
             ui.menu_button("Инструменты страницы", |ui| {''')
 gui.write_text(code, encoding="utf-8")
 print("HTTPS-only navigation and explicit translation handoff integrated.")
+
+
+# Read selected text locally, with no external text upload or persistent service.
+speech_source = project / "src" / "rustlite_speech.rs"
+(gui.parent / speech_source.name).write_bytes(speech_source.read_bytes())
+code = gui.read_text(encoding="utf-8")
+code = once(code, '                    if ui.button("Снимок видимой части страницы (PNG)").clicked() { capture_page(&view); }', '''                    #[cfg(windows)]
+                    {
+                        ui.separator();
+                        ui.small("Чтение вслух локальным голосом Windows (не перевод и не озвучка видео).");
+                        if view.url().is_some_and(|url| matches!(url.scheme(), "http" | "https")) &&
+                            ui.button("Прочитать выделенный текст").clicked()
+                        {
+                            view.evaluate_javascript(
+                                "(() => {const e=document.activeElement;if(e&&(e.matches('input,textarea')||e.isContentEditable))return '';return String(window.getSelection()||'').slice(0,2000);})()",
+                                |result| {
+                                    if let Ok(servo::JSValue::String(text)) = result {
+                                        rustlite_speech::speak(text);
+                                    }
+                                },
+                            );
+                        }
+                        if ui.button("Остановить чтение").clicked() { rustlite_speech::stop(); }
+                    }
+                    if ui.button("Снимок видимой части страницы (PNG)").clicked() { capture_page(&view); }''')
+code += '\n#[path = "rustlite_speech.rs"]\nmod rustlite_speech;\n'
+gui.write_text(code, encoding="utf-8")
+print("Local selected-text speech integrated.")
