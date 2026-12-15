@@ -533,6 +533,8 @@ print("Personalized start page shows saved tiles and selected search provider on
 # Native, manual Windows Credential Manager vault. No password collection from pages.
 password_source = project / "src" / "rustlite_passwords.rs"
 (gui.parent / password_source.name).write_bytes(password_source.read_bytes())
+password_csv = project / "src" / "rustlite_password_csv.rs"
+(gui.parent / password_csv.name).write_bytes(password_csv.read_bytes())
 cargo = shell / "Cargo.toml"
 code = cargo.read_text(encoding="utf-8")
 code = once(code, 'features = ["Win32_Graphics_Gdi", "Win32_System_Console"]', 'features = ["Win32_Graphics_Gdi", "Win32_System_Console", "Win32_Security_Credentials"]')
@@ -546,6 +548,8 @@ code = once(code, '            ui.menu_button("Персонализация", cr
                         ui.close();
                     }
                 }
+                ui.separator();
+                ui.menu_button("Импорт паролей из Яндекса (CSV)", rustlite_passwords::import_menu);
                 ui.small("Это не Нейропротект: проверка репутации сайтов пока не реализована.");
             });
             ui.menu_button("Персонализация", crate::rustlite_personalization::menu);""")
