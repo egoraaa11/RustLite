@@ -3,6 +3,11 @@
 name: RustLite Windows installer
 on:
   workflow_dispatch:
+    inputs:
+      publish_stable:
+        description: 'Publish a verified stable release from main (manual only)'
+        type: boolean
+        default: false
   push:
     branches: [rustlite-dev]
     paths:
@@ -317,6 +322,25 @@ jobs:
           html = replace_once(html, ">Карты</a>", "><span class=\"tile-icon\" aria-hidden=\"true\">К</span><span>Карты</span></a>")
           page.write_text(html, encoding='utf-8')
           print('Applied native UI theme, tab transitions and responsive start page.')
+          # Stable updater: download only, no automatic execution or elevation.
+          updater_source = root.parent / 'rustlite-project' / 'src'
+          for name in ('rustlite_update.rs', 'rustlite_update.ps1'):
+              (gui.parent / name).write_bytes((updater_source / name).read_bytes())
+          code = gui.read_text(encoding='utf-8')
+          code = replace_once(code, '        context.egui_ctx.set_fonts(font_definitions);', '        context.egui_ctx.set_fonts(font_definitions);\n        rustlite_update::start_once();')
+          marker = '            let mut experimental = state.experimental_preferences_enabled();'
+          code = replace_once(code, marker, '            ui.menu_button("Обновления RustLite", rustlite_update::menu);\n' + marker)
+          code += '\n#[path = "rustlite_update.rs"]\nmod rustlite_update;\n'
+          gui.write_text(code, encoding='utf-8')
+          import re
+          version = re.search(r'const VERSION: &str = "([0-9]+\.[0-9]+\.[0-9]+)";', (updater_source / 'rustlite_update.rs').read_text(encoding='utf-8')).group(1)
+          for name in ('servoshell.wxs', 'servoshell.wxs.mako'):
+              template = root / 'support' / 'windows' / name
+              text = replace_once(template.read_text(encoding='utf-8'), 'Version="0.2.4"', 'Version="' + version + '"')
+              template.write_text(text, encoding='utf-8')
+          (root / 'RUSTLITE_VERSION.txt').write_text(version + '\n', encoding='ascii')
+          print('Integrated stable-release downloader and matching installer version:', version)
+
 
       - name: Setup LLVM
         uses: ./servo/.github/actions/setup-llvm
@@ -357,6 +381,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./rustlite-filter-tests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate updater PowerShell syntax
+        shell: pwsh
+        run: |
+          $tokens = $null; $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'ports/servoshell/desktop/rustlite_update.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { $errors | Out-String | Write-Error; exit 1 }
       - name: Build native RustLite
         shell: pwsh
         run: |
@@ -376,6 +406,7 @@ jobs:
           # Servo intentionally deletes its intermediate MSI after building the EXE.
           $pkg = 'target/release/msi'
           New-Item -ItemType Directory -Force ../dist | Out-Null
+          Copy-Item RUSTLITE_VERSION.txt ../dist/VERSION.txt -ErrorAction Stop
           Copy-Item "$pkg/ServoShell.exe" ../dist/RustLite_Install.exe -ErrorAction Stop
           Copy-Item "$pkg/ServoShell.zip" ../dist/RustLite_Portable.zip -ErrorAction Stop
           Get-ChildItem ../dist -File | ForEach-Object {
@@ -390,3 +421,27 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_stable == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: RustLite-Windows-x64
+          path: dist
+      - name: Verify artifact and publish stable release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum --check SHA256.txt
+          version="$(tr -d '\r\n' < VERSION.txt)"
+          [[ "$version" =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$ ]]
+          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "RustLite $version" --notes "Windows x64 stable release. SHA-256 integrity checks are provided; installer is not code-signed." --latest RustLite_Install.exe RustLite_Portable.zip SHA256.txt VERSION.txt
