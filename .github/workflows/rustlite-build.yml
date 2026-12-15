@@ -18,6 +18,11 @@ jobs:
       CARGO_INCREMENTAL: '0'
       RUSTUP_WINDOWS_PATH_ADD_BIN: '1'
     steps:
+      - name: Checkout RustLite project
+        uses: actions/checkout@v6
+        with:
+          path: rustlite-project
+          persist-credentials: false
       - name: Fetch exact Servo source
         uses: actions/checkout@v6
         with:
@@ -232,6 +237,49 @@ jobs:
               for name in ('servoshell.wxs', 'servoshell.wxs.mako'):
                   (root / 'support' / 'windows' / name).write_bytes(data.read(name))
           print('Verified all nine modified source files.')
+          # Integrate the separately versioned local filter into the patched shell.
+          filter_source = root.parent / 'rustlite-project' / 'src' / 'rustlite_filter.rs'
+          shell = root / 'ports' / 'servoshell'
+          (shell / 'rustlite_filter.rs').write_bytes(filter_source.read_bytes())
+          app = shell / 'running_app_state.rs'
+          code = app.read_text(encoding='utf-8')
+          marker = 'impl WebViewDelegate for RunningAppState {'
+          assert code.count(marker) == 1
+          hook = """impl WebViewDelegate for RunningAppState {
+              fn load_web_resource(&self, _webview: WebView, load: servo::WebResourceLoad) {
+                  if !rustlite_filter::enabled() { return; }
+                  let request = load.request();
+                  let blocked = request.url.host_str().is_some_and(|host| {
+                      rustlite_filter::should_block(
+                          host,
+                          request.referrer_url.as_ref().and_then(|url| url.host_str()),
+                          request.is_for_main_frame,
+                      )
+                  });
+                  if blocked {
+                      let response = servo::WebResourceResponse::new(request.url.as_url().clone());
+                      rustlite_filter::record_block();
+                      load.intercept(response).cancel();
+                  }
+              }
+          """
+          code = code.replace(marker, hook, 1)
+          code += '\n#[path = "rustlite_filter.rs"]\npub(crate) mod rustlite_filter;\n'
+          app.write_text(code, encoding='utf-8')
+          gui = shell / 'desktop' / 'gui.rs'
+          code = gui.read_text(encoding='utf-8')
+          marker = '            let mut experimental = state.experimental_preferences_enabled();'
+          assert code.count(marker) == 1
+          controls = """            use crate::running_app_state::rustlite_filter;
+                      let mut filter_enabled = rustlite_filter::enabled();
+                      if ui.checkbox(&mut filter_enabled, "Блокировка рекламных доменов").changed() {
+                          rustlite_filter::set_enabled(filter_enabled);
+                      }
+                      ui.label(format!("Заблокировано за сеанс: {}", rustlite_filter::blocked_count()));
+                      ui.label("Локальный фильтр, не антивирус. Может нарушать работу сайтов.");
+          """
+          gui.write_text(code.replace(marker, controls + marker, 1), encoding='utf-8')
+
       - name: Setup LLVM
         uses: ./servo/.github/actions/setup-llvm
       - name: Install WinGet on remote runner
@@ -263,6 +311,13 @@ jobs:
           uv run --frozen python mach fetch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           uv run --frozen python mach bootstrap-gstreamer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test local advertising filter
+        shell: pwsh
+        run: |
+          rustc --edition 2024 --test ports/servoshell/rustlite_filter.rs -o rustlite-filter-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./rustlite-filter-tests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build native RustLite
         shell: pwsh
