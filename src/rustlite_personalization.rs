@@ -60,6 +60,7 @@ pub(crate) fn apply(ctx: &egui::Context) {
     SETTINGS.with(|s| s.borrow().apply(ctx));
 }
 pub(crate) fn record_history() -> bool { SETTINGS.with(|s| s.borrow().history) }
+pub(crate) fn https_only() -> bool { SETTINGS.with(|s| s.borrow().https_only) }
 pub(crate) fn show_services() -> bool { SETTINGS.with(|s| s.borrow().services) }
 
 pub(crate) fn search_template(fallback: &str) -> &str {
@@ -114,6 +115,8 @@ pub(crate) fn menu(ui: &mut egui::Ui) {
             });
         ui.checkbox(&mut settings.services, "Показывать меню сервисов Яндекса");
         ui.checkbox(&mut settings.history, "Записывать историю RustLite");
+        ui.checkbox(&mut settings.https_only, "Запрещать переходы на HTTP");
+        ui.small("HTTPS-only: блокирует незашифрованные HTTP-переходы, в том числе на локальные сайты; не проверяет репутацию сайтов.");
         ui.small("Пауза истории не отключает cookies, кэш и журналы сайтов. Это не режим инкогнито.");
         if ui.button("Сбросить настройки оформления").clicked() { *settings = Settings::default(); }
         if *settings != old {
