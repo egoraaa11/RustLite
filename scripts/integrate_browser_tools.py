@@ -302,3 +302,140 @@ code = once(code, "            .shortcut(CMD_OR_CONTROL, 'T', || {", """        
             .shortcut(CMD_OR_CONTROL, 'T', || {""")
 headed.write_text(code, encoding="utf-8")
 print("Native tab management, local notes, saved tab set, page tools and motion controls integrated.")
+
+
+# User-configurable browser appearance and local preferences.
+project = pathlib.Path(__file__).resolve().parents[1]
+(shell / "rustlite_personalization.rs").write_bytes((project / "src" / "rustlite_personalization.rs").read_bytes())
+lib = shell / "lib.rs"
+code = lib.read_text(encoding="utf-8")
+code = once(code, "mod prefs;\n", 'mod prefs;\n#[cfg(not(any(target_os = "android", target_env = "ohos")))]\nmod rustlite_personalization;\n')
+lib.write_text(code, encoding="utf-8")
+
+code = win.read_text(encoding="utf-8")
+code = once(code, "                    let Some(url) = location_bar_input_to_url(\n                        &location.clone(),\n                        &state.servoshell_preferences.searchpage,\n", """                    let searchpage = &state.servoshell_preferences.searchpage;
+                    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+                    let searchpage = crate::rustlite_personalization::search_template(searchpage);
+                    let Some(url) = location_bar_input_to_url(
+                        &location,
+                        searchpage,
+""")
+win.write_text(code, encoding="utf-8")
+
+code = gui.read_text(encoding="utf-8")
+code = once(code, "        context\n            .egui_winit\n            .init_accesskit", """        crate::rustlite_personalization::apply(&context.egui_ctx);
+        context
+            .egui_winit
+            .init_accesskit""")
+code = once(code, """            ui.menu_button("Внешний вид", |ui| {
+                let mut animate = ui.style().animation_time > 0.0;
+                if ui.checkbox(&mut animate, "Плавные переходы").changed() {
+                    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+                        ui.ctx().style_mut_of(theme, |style| style.animation_time = if animate { 0.10 } else { 0.0 });
+                    }
+                    ui.ctx().request_repaint();
+                }
+            });""", '            ui.menu_button("Персонализация", crate::rustlite_personalization::menu);')
+code = once(code, """            ui.menu_button("Сервисы Яндекса (веб)", |ui| {
+                for (title, url) in YANDEX_SERVICES {
+                    if ui.button(title).clicked() { open_service_tab(ui, window, url); }
+                }
+            });""", """            if crate::rustlite_personalization::show_services() {
+                ui.menu_button("Сервисы Яндекса (веб)", |ui| {
+                    for (title, url) in YANDEX_SERVICES {
+                        if ui.button(title).clicked() { open_service_tab(ui, window, url); }
+                    }
+                });
+            }""")
+code = once(code, "    fn remember(&mut self, entry: LibraryEntry) {\n", "    fn remember(&mut self, entry: LibraryEntry) {\n        if !crate::rustlite_personalization::record_history() { return; }\n")
+code = once(code, '.hint_text("Поиск Яндекса или адрес")', '.hint_text("Поиск или адрес")')
+# Indicate insecure HTTP without pretending to provide a malware reputation service.
+code = once(code, '                                    if ui.button("⌂").on_hover_text("Домой").clicked() {', """                                    if let Some(url) = window.active_webview().and_then(|view| view.url()) {
+                                        if url.scheme() == "http" {
+                                            ui.colored_label(egui::Color32::from_rgb(240, 150, 65), "HTTP")
+                                                .on_hover_text("Незашифрованное соединение. Не вводите пароли или платёжные данные.");
+                                        }
+                                    }
+                                    if ui.button("⌂").on_hover_text("Домой").clicked() {""")
+# Local bookmark migration, only from the user's default Yandex profile on explicit request.
+code = once(code, "    fn read_notes() -> String {", """    fn import_yandex_bookmarks(&mut self) -> Result<usize, Box<dyn std::error::Error>> {
+        use std::io::Read;
+        let base = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA not found")?;
+        let source = std::path::PathBuf::from(base).join("Yandex").join("YandexBrowser")
+            .join("User Data").join("Default").join("Bookmarks");
+        let file = std::fs::File::open(source)?;
+        let mut data = Vec::new();
+        file.take(16 * 1024 * 1024 + 1).read_to_end(&mut data)?;
+        if data.len() > 16 * 1024 * 1024 { return Err("Bookmark file too large".into()); }
+        let tree: serde_json::Value = serde_json::from_slice(&data)?;
+        let roots = tree.get("roots").and_then(|r| r.as_object()).ok_or("Missing roots")?;
+        let mut stack: Vec<&serde_json::Value> = roots.values().collect();
+        let mut merged = self.bookmarks.clone();
+        let mut seen: HashSet<String> = merged.iter().map(|e| e.url.clone()).collect();
+        let mut visited = 0;
+        while let Some(node) = stack.pop() {
+            visited += 1;
+            if visited > 25000 || merged.len() >= BOOKMARK_LIMIT { break; }
+            if node.get("type").and_then(|v| v.as_str()) == Some("url") {
+                if let Some(entry) = node.get("url").and_then(|v| v.as_str()).and_then(|s| Url::parse(s).ok())
+                    .and_then(|url| LibraryEntry::new(&url, node.get("name").and_then(|v| v.as_str()).unwrap_or_default()))
+                {
+                    if seen.insert(entry.url.clone()) { merged.push(entry); }
+                }
+            }
+            if let Some(children) = node.get("children").and_then(|v| v.as_array()) { stack.extend(children.iter()); }
+        }
+        let added = merged.len() - self.bookmarks.len();
+        Self::write("bookmarks.tsv", &merged)?;
+        self.bookmarks = merged;
+        Ok(added)
+    }
+
+    fn export_bookmarks(&self) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+        use std::io::Write;
+        fn escape(text: &str) -> String {
+            text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+        }
+        let path = Self::path("bookmarks-export.html").ok_or("No profile directory")?;
+        std::fs::create_dir_all(path.parent().ok_or("No library folder")?)?;
+        let tmp = path.with_extension("tmp");
+        let mut file = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        writeln!(file, "<!DOCTYPE NETSCAPE-Bookmark-file-1>\\n<META HTTP-EQUIV=\\"Content-Type\\" CONTENT=\\"text/html; charset=UTF-8\\">\\n<TITLE>RustLite Bookmarks</TITLE>\\n<H1>Bookmarks</H1>\\n<DL><p>")?;
+        for entry in &self.bookmarks {
+            writeln!(file, "<DT><A HREF=\\"{}\\">{}</A>", escape(&entry.url), escape(&entry.title))?;
+        }
+        writeln!(file, "</DL><p>")?;
+        file.flush()?;
+        drop(file);
+        std::fs::rename(tmp, &path)?;
+        Ok(path)
+    }
+
+    fn read_notes() -> String {""")
+code = once(code, '            ui.menu_button("Закладки", |ui| library_menu(ui, window, &library.bookmarks, "bookmarks"));', """            ui.menu_button("Закладки", |ui| {
+                library_menu(ui, window, &library.bookmarks, "bookmarks");
+                ui.separator();
+                ui.menu_button("Импорт из Яндекс Браузера", |ui| {
+                    ui.label("Только закладки из локального профиля Default. Пароли, cookies и история не читаются.");
+                    if ui.button("Импортировать и объединить").clicked() {
+                        library.notes_status = match library.import_yandex_bookmarks() {
+                            Ok(count) => format!("Добавлено закладок: {count}"),
+                            Err(error) => format!("Импорт: {error}"),
+                        };
+                    }
+                });
+                if ui.button("Экспорт закладок в HTML").clicked() {
+                    library.notes_status = match library.export_bookmarks() {
+                        Ok(path) => format!("Экспорт: {}", path.display()),
+                        Err(error) => format!("Экспорт: {error}"),
+                    };
+                }
+                ui.label(&library.notes_status);
+            });""")
+gui.write_text(code, encoding="utf-8")
+# The web start page uses the Yandex search form. Native search provider selection applies to the address bar.
+page = root / "resources" / "resource_protocol" / "newtab.html"
+html = page.read_text(encoding="utf-8")
+html = html.replace("Для выгрузки фоновой страницы нажмите «Сон» на её вкладке.", "Для выгрузки фоновой страницы откройте контекстное меню вкладки.")
+page.write_text(html, encoding="utf-8")
+print("Local personalization, bookmark migration and HTTP connection indicator integrated.")
