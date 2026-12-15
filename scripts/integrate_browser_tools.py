@@ -555,3 +555,48 @@ code = once(code, "            window.repaint_webviews();", """            let a
 code += '\n#[path = "rustlite_passwords.rs"]\nmod rustlite_passwords;\n'
 gui.write_text(code, encoding="utf-8")
 print("Native site-scoped password vault integrated.")
+
+
+# Opt-in HTTPS navigation protection, using Servo's actual navigation delegate.
+code = app.read_text(encoding="utf-8")
+code = once(code, "    fn request_permission(&self, webview: WebView, permission_request: PermissionRequest) {", """    fn request_navigation(&self, _webview: WebView, request: servo::NavigationRequest) {
+        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+        if crate::rustlite_personalization::https_only() && request.url.scheme() == "http" {
+            request.deny();
+            return;
+        }
+        request.allow();
+    }
+
+    fn request_permission(&self, webview: WebView, permission_request: PermissionRequest) {""")
+app.write_text(code, encoding="utf-8")
+code = gui.read_text(encoding="utf-8")
+code = once(code, '                ui.label("Ручное локальное хранилище паролей, только HTTPS.");', '''                ui.label("Ручное локальное хранилище паролей, только HTTPS.");
+                if crate::rustlite_personalization::https_only() {
+                    ui.label("HTTPS-only включён");
+                } else {
+                    ui.label("HTTPS-only выключен — настройте в разделе «Персонализация».");
+                }''')
+# Explicit hand-off to Yandex Translate. Never send browsing URLs automatically.
+code = once(code, '            ui.menu_button("Инструменты страницы", |ui| {', '''            ui.menu_button("Переводчик", |ui| {
+                ui.label("Веб-версия Яндекс Переводчика: сайты, текст, изображения и документы.");
+                ui.small("Это не встроенный перевод. Ссылку или текст вы передаёте Яндексу самостоятельно.");
+                if let Some(url) = window.active_webview().and_then(|view| view.url()) {
+                    if matches!(url.scheme(), "http" | "https") &&
+                        url.username().is_empty() && url.password().is_none() &&
+                        ui.button("Скопировать адрес без параметров и открыть переводчик").clicked()
+                    {
+                        let mut sanitized = url;
+                        sanitized.set_query(None);
+                        sanitized.set_fragment(None);
+                        ui.ctx().copy_text(sanitized.to_string());
+                        open_service_tab(ui, window, "https://translate.yandex.ru/");
+                    }
+                }
+                if ui.button("Открыть Яндекс Переводчик").clicked() {
+                    open_service_tab(ui, window, "https://translate.yandex.ru/");
+                }
+            });
+            ui.menu_button("Инструменты страницы", |ui| {''')
+gui.write_text(code, encoding="utf-8")
+print("HTTPS-only navigation and explicit translation handoff integrated.")
