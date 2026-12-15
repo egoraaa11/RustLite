@@ -307,6 +307,7 @@ print("Native tab management, local notes, saved tab set, page tools and motion 
 # User-configurable browser appearance and local preferences.
 project = pathlib.Path(__file__).resolve().parents[1]
 (shell / "rustlite_personalization.rs").write_bytes((project / "src" / "rustlite_personalization.rs").read_bytes())
+(shell / "rustlite_settings.rs").write_bytes((project / "src" / "rustlite_settings.rs").read_bytes())
 lib = shell / "lib.rs"
 code = lib.read_text(encoding="utf-8")
 code = once(code, "mod prefs;\n", 'mod prefs;\n#[cfg(not(any(target_os = "android", target_env = "ohos")))]\nmod rustlite_personalization;\n')
