@@ -15,11 +15,12 @@ pub(crate) struct Settings {
     pub(crate) motion: bool,
     pub(crate) history: bool,
     pub(crate) services: bool,
+    pub(crate) https_only: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self { theme: Theme::System, accent: Accent::Gold, search: Search::Default,
-            compact: false, motion: true, history: true, services: true }
+            compact: false, motion: true, history: true, services: true, https_only: false }
     }
 }
 impl Settings {
@@ -44,17 +45,18 @@ impl Settings {
                 ("motion", "true" | "false") => s.motion = value == "true",
                 ("history", "true" | "false") => s.history = value == "true",
                 ("services", "true" | "false") => s.services = value == "true",
+                ("https_only", "true" | "false") => s.https_only = value == "true",
                 _ => {}
             }
         }
         s
     }
     pub(crate) fn serialize(&self) -> String {
-        format!("theme={}\naccent={}\nsearch={}\ncompact={}\nmotion={}\nhistory={}\nservices={}\n",
+        format!("theme={}\naccent={}\nsearch={}\ncompact={}\nmotion={}\nhistory={}\nservices={}\nhttps_only={}\n",
             match self.theme { Theme::System=>"system",Theme::Light=>"light",Theme::Dark=>"dark" },
             match self.accent { Accent::Gold=>"gold",Accent::Blue=>"blue",Accent::Violet=>"violet",Accent::Green=>"green" },
             match self.search { Search::Default=>"default",Search::Yandex=>"yandex",Search::Google=>"google",Search::DuckDuckGo=>"duckduckgo",Search::Bing=>"bing" },
-            self.compact, self.motion, self.history, self.services)
+            self.compact, self.motion, self.history, self.services, self.https_only)
     }
 }
 
@@ -63,7 +65,7 @@ mod tests {
     use super::*;
     #[test] fn roundtrip() {
         let s = Settings { theme:Theme::Dark, accent:Accent::Blue, search:Search::DuckDuckGo,
-            compact:true, motion:false, history:false, services:false };
+            compact:true, motion:false, history:false, services:false, https_only:true };
         assert_eq!(Settings::parse(&s.serialize()), s);
     }
     #[test] fn unknown_and_invalid_values() {
