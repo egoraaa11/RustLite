@@ -398,6 +398,13 @@ jobs:
         run: |
           & ../rustlite-project/src/test_rustlite_update.ps1 -Updater ports/servoshell/desktop/rustlite_update.ps1
           if (-not $?) { exit 1 }
+      - name: Test preference persistence model
+        shell: pwsh
+        run: |
+          rustc --edition 2024 --test ports/servoshell/rustlite_settings.rs -o rustlite-settings-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./rustlite-settings-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build native RustLite
         shell: pwsh
         run: |
