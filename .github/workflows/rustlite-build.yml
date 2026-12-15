@@ -3,6 +3,11 @@
 name: RustLite Windows installer
 on:
   workflow_dispatch:
+  push:
+    branches: [rustlite-dev]
+    paths:
+      - 'src/**'
+      - '.github/workflows/rustlite-build.yml'
 permissions:
   contents: read
 jobs:
