@@ -405,6 +405,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./rustlite-settings-tests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test password CSV parser with synthetic records only
+        shell: pwsh
+        run: |
+          rustc --edition 2024 --test ports/servoshell/desktop/rustlite_password_csv.rs -o rustlite-csv-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./rustlite-csv-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build native RustLite
         shell: pwsh
         run: |
